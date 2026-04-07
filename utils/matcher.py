@@ -1,47 +1,57 @@
+# utils/matcher.py
+
 import re
 
-def extract_keywords_from_resume(text, keywords):
+def extract_keywords_from_resume(text, keyword_list):
     text = text.lower()
     found = []
-    for kw in keywords:
+    for kw in keyword_list:
         if re.search(r'\b' + re.escape(kw.lower()) + r'\b', text):
             found.append(kw)
     return found
 
-def analyze_resume(text, role):
+def calculate_match_score(resume_text, role_keywords):
+    found = extract_keywords_from_resume(resume_text, role_keywords)
+    score = len(found) / len(role_keywords) if role_keywords else 0
+    return score * 100, found
+
+def get_missing_skills(role_keywords, found_keywords):
+    return list(set(role_keywords) - set(found_keywords))
+
+def analyze_resume(resume_text, selected_role):
     from utils.keywords import ROLE_KEYWORDS
-    keywords = ROLE_KEYWORDS.get(role, [])
-    found = extract_keywords_from_resume(text, keywords)
-    score = (len(found) / len(keywords)) * 100 if keywords else 0
-    missing = list(set(keywords) - set(found))
+    role_keywords = ROLE_KEYWORDS.get(selected_role, [])
+    if not role_keywords:
+        return None, None, None
+    score, found = calculate_match_score(resume_text, role_keywords)
+    missing = get_missing_skills(role_keywords, found)
     return score, found, missing
 
-def analyze_with_job_description(resume_text, jd_text):
-    from sklearn.feature_extraction.text import CountVectorizer
-    import re
+def analyze_with_job_description(resume_text, job_description_text):
+    from utils.semantic_matcher import extract_keywords_from_jd, semantic_match_score
     
-    # Extract keywords from JD
-    clean_jd = re.sub(r'[^a-zA-Z\s]', '', jd_text.lower())
-    vec = CountVectorizer(stop_words='english', max_features=20)
-    X = vec.fit_transform([clean_jd])
-    keywords = vec.get_feature_names_out()
+    jd_keywords = extract_keywords_from_jd(job_description_text, top_n=25)
+    if not jd_keywords:
+        return {
+            "combined_score": 0,
+            "keyword_score": 0,
+            "semantic_score": 0,
+            "found_keywords": [],
+            "missing_keywords": [],
+            "all_jd_keywords": []
+        }
     
-    # Match with resume
-    found = extract_keywords_from_resume(resume_text, keywords)
-    keyword_score = (len(found) / len(keywords)) * 100 if keywords else 0
-    
-    # Simple semantic (word overlap)
-    resume_words = set(re.findall(r'\b[a-z]{3,}\b', resume_text.lower()))
-    jd_words = set(re.findall(r'\b[a-z]{3,}\b', jd_text.lower()))
-    semantic_score = (len(resume_words & jd_words) / len(jd_words)) * 100 if jd_words else 0
-    
-    combined = (keyword_score * 0.7) + (semantic_score * 0.3)
+    found_keywords = extract_keywords_from_resume(resume_text, jd_keywords)
+    keyword_score = (len(found_keywords) / len(jd_keywords)) * 100 if jd_keywords else 0
+    semantic_score = semantic_match_score(resume_text, job_description_text)
+    combined_score = (keyword_score * 0.7) + (semantic_score * 0.3)
+    missing_keywords = list(set(jd_keywords) - set(found_keywords))
     
     return {
-        "combined_score": combined,
+        "combined_score": combined_score,
         "keyword_score": keyword_score,
         "semantic_score": semantic_score,
-        "found_keywords": found,
-        "missing_keywords": list(set(keywords) - set(found)),
-        "all_jd_keywords": list(keywords)
+        "found_keywords": found_keywords,
+        "missing_keywords": missing_keywords,
+        "all_jd_keywords": jd_keywords
     }

@@ -1,13 +1,20 @@
 import streamlit as st
 import subprocess
 import sys
+import os
 
-# Download spaCy model if not present
+# Download spaCy model at startup (for deployment)
 try:
     import spacy
-    spacy.load("en_core_web_sm")
-except:
-    subprocess.check_call([sys.executable, "-m", "spacy", "download", "en_core_web_sm"])
+    try:
+        nlp = spacy.load("en_core_web_sm")
+    except OSError:
+        # Download the model if not present
+        subprocess.check_call([sys.executable, "-m", "spacy", "download", "en_core_web_sm"])
+        nlp = spacy.load("en_core_web_sm")
+except Exception as e:
+    st.error(f"Error loading spaCy: {e}")
+    st.stop()
 
 from utils.extractor import extract_text
 from utils.matcher import analyze_resume, analyze_with_job_description
@@ -37,3 +44,7 @@ if st.button("Analyze") and uploaded_file:
             result = analyze_with_job_description(text, job_desc)
             st.metric("Combined Score", f"{result['combined_score']:.1f}%")
             st.write("Missing Keywords:", ", ".join(result['missing_keywords'][:10]))
+
+# Footer
+st.markdown("---")
+st.markdown("Made with ❤️ using Streamlit & spaCy")
